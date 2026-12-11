@@ -1,0 +1,26 @@
+[package]
+name = "ft-intra-mcp"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+axum = { version = "0.8", features = ["form"] }
+base64 = "0.23.1"
+http = "1.6.0"
+rand = "0.10.5"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "form", "query", "rustls"] }
+rmcp = { version = "3.13", features = ["server", "macros", "transport-streamable-http-server"] }
+schemars = "1.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "fs"] }
+tower-http = { version = "0.7.1", features = ["cors"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+url = "2.5.9"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["test-util"] }
+tower = { version = "0.5.3", features = ["util"] }

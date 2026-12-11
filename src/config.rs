@@ -1,0 +1,180 @@
+//! Configuration from environment variables.
+
+use anyhow::{Context, Result, bail};
+use std::collections::HashSet;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use url::Url;
+
+/// Default 42 OAuth scopes requested for the user's token.
+pub const DEFAULT_FT_SCOPES: &str = "public projects profile";
+/// The single scope this server issues for its own access tokens.
+pub const MCP_SCOPE: &str = "intra";
+
+pub struct Config {
+    /// Public base URL of this server (no trailing slash), e.g. `https://host.example`.
+    pub public_url: String,
+    pub bind: SocketAddr,
+    pub data_dir: PathBuf,
+    pub ft_uid: String,
+    pub ft_secret: String,
+    /// Base URL of the 42 OAuth endpoints (`/oauth/authorize`, `/oauth/token`).
+    pub ft_oauth_base: String,
+    /// Base URL of the 42 API (`/v2/...`).
+    pub ft_api_base: String,
+    pub ft_scopes: String,
+    /// When set, only these 42 logins may authorize.
+    pub allowed_logins: Option<HashSet<String>>,
+    pub access_ttl: u64,
+    pub refresh_ttl: u64,
+    /// Extra `Host` header values accepted on `/mcp` besides the public host.
+    pub extra_allowed_hosts: Vec<String>,
+}
+
+impl std::fmt::Debug for Config {
+    // Hand-written so the client secret never reaches logs.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("public_url", &self.public_url)
+            .field("bind", &self.bind)
+            .field("data_dir", &self.data_dir)
+            .field("ft_uid", &"<set>")
+            .field("ft_secret", &"<redacted>")
+            .field("ft_oauth_base", &self.ft_oauth_base)
+            .field("ft_api_base", &self.ft_api_base)
+            .field("ft_scopes", &self.ft_scopes)
+            .field("allowed_logins", &self.allowed_logins)
+            .field("access_ttl", &self.access_ttl)
+            .field("refresh_ttl", &self.refresh_ttl)
+            .finish()
+    }
+}
+
+fn env_opt(key: &str) -> Option<String> {
+    std::env::var(key).ok().filter(|v| !v.trim().is_empty())
+}
+
+fn env_req(key: &str) -> Result<String> {
+    env_opt(key).with_context(|| format!("environment variable {key} is required"))
+}
+
+fn env_u64(key: &str, default: u64) -> Result<u64> {
+    match env_opt(key) {
+        Some(v) => v.parse().with_context(|| format!("{key} must be an integer")),
+        None => Ok(default),
+    }
+}
+
+/// Normalise a public base URL: must be absolute http(s), no query/fragment, no trailing slash.
+pub fn normalize_public_url(raw: &str) -> Result<String> {
+    let url = Url::parse(raw).context("PUBLIC_URL is not a valid URL")?;
+    match url.scheme() {
+        "https" => {}
+        "http" if matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")) => {}
+        _ => bail!("PUBLIC_URL must use https (http is allowed only for localhost)"),
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        bail!("PUBLIC_URL must not have a query or fragment");
+    }
+    // The well-known metadata paths are served from the root, so no base path.
+    if url.path() != "/" {
+        bail!("PUBLIC_URL must not have a path (serve the server at the root of its host)");
+    }
+    Ok(url.as_str().trim_end_matches('/').to_string())
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        let public_url = normalize_public_url(&env_req("PUBLIC_URL")?)?;
+        let allowed_logins = env_opt("FT_ALLOWED_LOGINS").map(|v| {
+            v.split(',')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect::<HashSet<_>>()
+        });
+        Ok(Self {
+            public_url,
+            bind: env_opt("BIND")
+                .unwrap_or_else(|| "127.0.0.1:8742".into())
+                .parse()
+                .context("BIND must be host:port")?,
+            data_dir: env_opt("DATA_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("./data")),
+            ft_uid: env_req("FT_UID")?,
+            ft_secret: env_req("FT_SECRET")?,
+            ft_oauth_base: env_opt("FT_OAUTH_BASE")
+                .unwrap_or_else(|| "https://api.intra.42.fr".into())
+                .trim_end_matches('/')
+                .to_string(),
+            ft_api_base: env_opt("FT_API_BASE")
+                .unwrap_or_else(|| "https://api.intra.42.fr".into())
+                .trim_end_matches('/')
+                .to_string(),
+            ft_scopes: env_opt("FT_SCOPES").unwrap_or_else(|| DEFAULT_FT_SCOPES.into()),
+            allowed_logins,
+            access_ttl: env_u64("ACCESS_TOKEN_TTL", 3600)?,
+            refresh_ttl: env_u64("REFRESH_TOKEN_TTL", 30 * 24 * 3600)?,
+            extra_allowed_hosts: env_opt("EXTRA_ALLOWED_HOSTS")
+                .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
+                .unwrap_or_default(),
+        })
+    }
+
+    /// OAuth issuer identifier (RFC 8414) — the public base URL.
+    pub fn issuer(&self) -> &str {
+        &self.public_url
+    }
+
+    /// Canonical resource URI of the MCP endpoint (RFC 8707 / RFC 9728).
+    pub fn resource(&self) -> String {
+        format!("{}/mcp", self.public_url)
+    }
+
+    /// Redirect URI registered with the 42 application.
+    pub fn ft_redirect_uri(&self) -> String {
+        format!("{}/oauth/callback", self.public_url)
+    }
+
+    /// URL of the protected resource metadata document for `/mcp`.
+    pub fn resource_metadata_url(&self) -> String {
+        format!("{}/.well-known/oauth-protected-resource/mcp", self.public_url)
+    }
+
+    /// Whether the public URL is https (decides the `Secure` cookie flag).
+    pub fn is_https(&self) -> bool {
+        self.public_url.starts_with("https://")
+    }
+
+    /// Host (with port when present) of the public URL.
+    pub fn public_host(&self) -> String {
+        Url::parse(&self.public_url)
+            .ok()
+            .map(|u| match (u.host_str(), u.port()) {
+                (Some(h), Some(p)) => format!("{h}:{p}"),
+                (Some(h), None) => h.to_string(),
+                _ => String::new(),
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn login_allowed(&self, login: &str) -> bool {
+        self.allowed_logins
+            .as_ref()
+            .is_none_or(|set| set.contains(&login.to_ascii_lowercase()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_url_normalisation() {
+        assert_eq!(normalize_public_url("https://a.example/").unwrap(), "https://a.example");
+        assert!(normalize_public_url("https://a.example/base/").is_err());
+        assert_eq!(normalize_public_url("http://localhost:8742").unwrap(), "http://localhost:8742");
+        assert!(normalize_public_url("http://a.example").is_err());
+        assert!(normalize_public_url("https://a.example/?x=1").is_err());
+    }
+}
