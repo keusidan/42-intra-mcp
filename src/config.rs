@@ -103,6 +103,11 @@ pub fn credentials_from_dir(dir: &std::path::Path) -> Result<Option<(String, Str
     })
 }
 
+/// Host name of a URL, without the port.
+pub fn host_of(url: &str) -> String {
+    Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default()
+}
+
 impl Config {
     /// `FT_UID` / `FT_SECRET` from the environment, when both are set.
     pub fn credentials_from_env() -> Option<(String, String)> {
@@ -180,16 +185,10 @@ impl Config {
         self.public_url.starts_with("https://")
     }
 
-    /// Host (with port when present) of the public URL.
+    /// Host name of the public URL, without the port: a reverse proxy (e.g. Tailscale
+    /// Funnel on a non-default port) may forward a `Host` header with or without it.
     pub fn public_host(&self) -> String {
-        Url::parse(&self.public_url)
-            .ok()
-            .map(|u| match (u.host_str(), u.port()) {
-                (Some(h), Some(p)) => format!("{h}:{p}"),
-                (Some(h), None) => h.to_string(),
-                _ => String::new(),
-            })
-            .unwrap_or_default()
+        host_of(&self.public_url)
     }
 
     pub fn login_allowed(&self, login: &str) -> bool {
@@ -224,5 +223,11 @@ mod tests {
         assert_eq!(normalize_public_url("http://localhost:8742").unwrap(), "http://localhost:8742");
         assert!(normalize_public_url("http://a.example").is_err());
         assert!(normalize_public_url("https://a.example/?x=1").is_err());
+    }
+
+    #[test]
+    fn public_host_has_no_port() {
+        assert_eq!(host_of("https://h.example:10000"), "h.example");
+        assert_eq!(host_of("https://h.example"), "h.example");
     }
 }
