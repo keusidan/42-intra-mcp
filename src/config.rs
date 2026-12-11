@@ -84,7 +84,15 @@ pub fn normalize_public_url(raw: &str) -> Result<String> {
 }
 
 impl Config {
-    pub fn from_env() -> Result<Self> {
+    /// `FT_UID` / `FT_SECRET` from the environment, when both are set.
+    pub fn credentials_from_env() -> Option<(String, String)> {
+        Some((env_opt("FT_UID")?, env_opt("FT_SECRET")?))
+    }
+
+    /// Everything except the 42 credentials comes from the environment; the caller
+    /// resolves those (environment first, then the keyring).
+    pub fn from_env(credentials: (String, String)) -> Result<Self> {
+        let (ft_uid, ft_secret) = credentials;
         let public_url = normalize_public_url(&env_req("PUBLIC_URL")?)?;
         let allowed_logins = env_opt("FT_ALLOWED_LOGINS").map(|v| {
             v.split(',')
@@ -101,8 +109,8 @@ impl Config {
             data_dir: env_opt("DATA_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("./data")),
-            ft_uid: env_req("FT_UID")?,
-            ft_secret: env_req("FT_SECRET")?,
+            ft_uid,
+            ft_secret,
             ft_oauth_base: env_opt("FT_OAUTH_BASE")
                 .unwrap_or_else(|| "https://api.intra.42.fr".into())
                 .trim_end_matches('/')

@@ -3,6 +3,7 @@
 pub mod clients;
 pub mod config;
 pub mod ft;
+pub mod keyring;
 pub mod oauth;
 pub mod store;
 pub mod tools;

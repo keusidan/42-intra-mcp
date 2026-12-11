@@ -73,11 +73,13 @@ is shared by all users of the server.
 
 ```sh
 export PUBLIC_URL=https://your-host.example   # no path, no trailing slash
-export FT_UID=...                             # 42 application UID
-export FT_SECRET=...                          # 42 application secret
+# 42 credentials: from the keyring (see below), or FT_UID / FT_SECRET
 export FT_ALLOWED_LOGINS=yourlogin            # recommended: who may sign in
 ./ft-intra-mcp
 ```
+
+   Check that the credentials can be found without starting the server:
+   `./ft-intra-mcp --check-credentials` (prints only their lengths).
 
 4. Connect a client to `<PUBLIC_URL>/mcp`:
    - claude.ai: Settings → Connectors → Add custom connector.
@@ -88,7 +90,7 @@ export FT_ALLOWED_LOGINS=yourlogin            # recommended: who may sign in
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PUBLIC_URL` | required | Public base URL (https; http only for localhost) |
-| `FT_UID`, `FT_SECRET` | required | 42 application credentials |
+| `FT_UID`, `FT_SECRET` | keyring | 42 application credentials; when both are set they win over the keyring |
 | `FT_ALLOWED_LOGINS` | everyone | Comma-separated 42 logins allowed to sign in |
 | `FT_SCOPES` | `public projects profile` | Scopes requested from 42 |
 | `BIND` | `127.0.0.1:8742` | Listen address |
@@ -96,6 +98,15 @@ export FT_ALLOWED_LOGINS=yourlogin            # recommended: who may sign in
 | `ACCESS_TOKEN_TTL` / `REFRESH_TOKEN_TTL` | `3600` / `2592000` | Token lifetimes in seconds |
 | `EXTRA_ALLOWED_HOSTS` | — | Extra `Host` values accepted on `/mcp` |
 | `RUST_LOG` | `info` | Log filter |
+
+### Credentials from the keyring
+
+When `FT_UID` / `FT_SECRET` are not both set, the server reads them at startup from the desktop
+keyring (gnome-keyring or another Secret Service provider) over the D-Bus session bus. It looks
+for items labelled `42-uid` (also `42-apis-uid`, `42_uid`, `intra42_uid`) and `42-apis-secret`
+(also `42-secret`, `42_secret`, `intra42_secret`). A locked collection is unlocked through the
+keyring's prompt, so the keyring must be unlocked (or able to show its prompt) when the server
+starts; it does not need to stay unlocked afterwards.
 
 `DATA_DIR/store.json` holds your 42 tokens. Keep the directory private and back it up only to
 private places.
