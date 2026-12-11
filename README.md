@@ -27,6 +27,10 @@ following the [MCP authorization specification](https://modelcontextprotocol.io/
 
 The 42 tokens never leave the server (no token passthrough). The server refreshes them itself.
 
+Only redirect URIs in `ALLOWED_REDIRECT_URIS` (plus loopback, unless disabled) are accepted, at
+registration, for client metadata documents and again at `/authorize`, so a stranger's client cannot
+receive codes even if someone is tricked into approving it.
+
 Protections: per-client consent page (not frameable), a browser-binding cookie checked on the
 consent POST and on the 42 callback (CSRF and login-injection), single-use codes, exact redirect
 URI matching (any port for `http://localhost`), `resource` (RFC 8707) checking, `iss` in the
@@ -97,6 +101,8 @@ export FT_ALLOWED_LOGINS=yourlogin            # recommended: who may sign in
 | `DATA_DIR` | `./data` | Where `store.json` (mode 0600) is kept |
 | `ACCESS_TOKEN_TTL` / `REFRESH_TOKEN_TTL` | `3600` / `2592000` | Token lifetimes in seconds |
 | `EXTRA_ALLOWED_HOSTS` | — | Extra `Host` values accepted on `/mcp` |
+| `ALLOWED_REDIRECT_URIS` | claude.ai / claude.com connector callbacks | Comma-separated exact redirect URIs codes may be sent to |
+| `ALLOW_LOOPBACK_REDIRECTS` | `true` | Also allow `http://localhost` / `127.0.0.1` / `[::1]` redirects (local clients such as Claude Code) |
 | `RUST_LOG` | `info` | Log filter |
 
 ### Credentials

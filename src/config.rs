@@ -29,7 +29,13 @@ pub struct Config {
     pub refresh_ttl: u64,
     /// Extra `Host` header values accepted on `/mcp` besides the public host.
     pub extra_allowed_hosts: Vec<String>,
+    /// Redirect URIs authorization codes may be sent to.
+    pub redirect_policy: crate::clients::RedirectPolicy,
 }
+
+/// Default redirect allowlist: the claude.ai / claude.com connector callbacks.
+pub const DEFAULT_REDIRECT_URIS: &str =
+    "https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback";
 
 impl std::fmt::Debug for Config {
     // Hand-written so the client secret never reaches logs.
@@ -46,6 +52,7 @@ impl std::fmt::Debug for Config {
             .field("allowed_logins", &self.allowed_logins)
             .field("access_ttl", &self.access_ttl)
             .field("refresh_ttl", &self.refresh_ttl)
+            .field("redirect_policy", &self.redirect_policy)
             .finish()
     }
 }
@@ -157,6 +164,19 @@ impl Config {
             extra_allowed_hosts: env_opt("EXTRA_ALLOWED_HOSTS")
                 .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
                 .unwrap_or_default(),
+            redirect_policy: crate::clients::RedirectPolicy {
+                uris: env_opt("ALLOWED_REDIRECT_URIS")
+                    .unwrap_or_else(|| DEFAULT_REDIRECT_URIS.into())
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+                allow_loopback: match env_opt("ALLOW_LOOPBACK_REDIRECTS").as_deref() {
+                    None | Some("true" | "1" | "yes") => true,
+                    Some("false" | "0" | "no") => false,
+                    Some(v) => bail!("ALLOW_LOOPBACK_REDIRECTS must be true or false, not {v:?}"),
+                },
+            },
         })
     }
 

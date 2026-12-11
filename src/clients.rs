@@ -32,6 +32,28 @@ pub fn valid_redirect_uri(raw: &str) -> bool {
     }
 }
 
+/// Which redirect URIs this server will send codes to, whatever clients register.
+#[derive(Debug, Clone)]
+pub struct RedirectPolicy {
+    /// Exact URIs allowed (e.g. the claude.ai connector callback).
+    pub uris: Vec<String>,
+    /// Also allow `http://localhost|127.0.0.1|[::1]` (any port), for local clients.
+    pub allow_loopback: bool,
+}
+
+impl RedirectPolicy {
+    pub fn allows(&self, uri: &str) -> bool {
+        if !valid_redirect_uri(uri) {
+            return false;
+        }
+        if self.uris.iter().any(|u| u == uri) {
+            return true;
+        }
+        self.allow_loopback
+            && Url::parse(uri).is_ok_and(|u| u.scheme() == "http" && u.host_str().is_some_and(is_loopback_host))
+    }
+}
+
 /// Does the requested redirect URI match a registered one?
 /// Exact string match, except that loopback http URIs may differ in port (RFC 8252 §7.3).
 pub fn redirect_matches(registered: &str, requested: &str) -> bool {
@@ -208,6 +230,19 @@ async fn fetch_cimd(client_id: &str) -> Result<Client, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn redirect_policy() {
+        let p = RedirectPolicy { uris: vec!["https://claude.ai/api/mcp/auth_callback".into()], allow_loopback: true };
+        assert!(p.allows("https://claude.ai/api/mcp/auth_callback"));
+        assert!(p.allows("http://localhost:33418/callback"));
+        assert!(p.allows("http://127.0.0.1/cb"));
+        assert!(!p.allows("https://claude.ai/api/mcp/auth_callback/x"));
+        assert!(!p.allows("https://evil.example/cb"));
+        let strict = RedirectPolicy { allow_loopback: false, ..p };
+        assert!(!strict.allows("http://localhost:33418/callback"));
+        assert!(strict.allows("https://claude.ai/api/mcp/auth_callback"));
+    }
 
     #[test]
     fn redirect_uri_rules() {

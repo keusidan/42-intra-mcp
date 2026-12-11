@@ -186,6 +186,10 @@ async fn register(State(st): State<Shared>, body: Option<Json<Value>>) -> Respon
             &format!("unsupported redirect URI (https, or http on localhost only): {bad}"),
         );
     }
+    if let Some(bad) = redirect_uris.iter().find(|u| !st.cfg.redirect_policy.allows(u)) {
+        tracing::warn!(redirect_uri = %bad, "registration refused: redirect URI not in ALLOWED_REDIRECT_URIS");
+        return registration_error("invalid_redirect_uri", &format!("redirect URI is not allowed on this server: {bad}"));
+    }
     if let Some(gt) = meta.get("grant_types").and_then(Value::as_array)
         && !gt.iter().any(|g| g.as_str() == Some("authorization_code"))
     {
@@ -306,6 +310,11 @@ async fn authorize(State(st): State<Shared>, headers: HeaderMap, Query(q): Query
     let Some(redirect_uri) = resolve_redirect(&client, q.get("redirect_uri").map(String::as_str)) else {
         return error_page("redirect_uri is missing or not registered for this client");
     };
+    // Applies to CIMD clients and to clients registered before the policy changed.
+    if !cfg.redirect_policy.allows(&redirect_uri) {
+        tracing::warn!(%redirect_uri, client_id = %client.client_id, "authorization refused: redirect URI not allowed");
+        return error_page("this client's redirect URI is not allowed on this server");
+    }
     // From here on, errors go back to the client.
     let state = q.get("state").map(String::as_str);
     if q.get("response_type").map(String::as_str) != Some("code") {

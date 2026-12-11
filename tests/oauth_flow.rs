@@ -115,6 +115,10 @@ fn config(public_url: String, ft_base: String, allowed: Option<&str>) -> Config 
         access_ttl: 3600,
         refresh_ttl: 86400,
         extra_allowed_hosts: vec![],
+        redirect_policy: ft_intra_mcp::clients::RedirectPolicy {
+            uris: vec!["https://claude.ai/api/mcp/auth_callback".into()],
+            allow_loopback: true,
+        },
     }
 }
 
@@ -456,9 +460,20 @@ async fn pkce_and_policy_errors() {
     assert_eq!(param(&l, "error").as_deref(), Some("invalid_request"));
     assert_eq!(param(&l, "state").as_deref(), Some("s"));
 
-    // Bad registrations.
+    // Bad registrations: invalid URI, and a valid https URI outside the allowlist.
     let r = c.post(format!("{base}/register")).json(&json!({"redirect_uris": ["http://evil.example/cb"]})).send().await.unwrap();
     assert_eq!(r.status(), 400);
+    let r = c.post(format!("{base}/register")).json(&json!({"redirect_uris": ["https://evil.example/cb"]})).send().await.unwrap();
+    assert_eq!(r.status(), 400);
+    let body: Value = r.json().await.unwrap();
+    assert_eq!(body["error"], "invalid_redirect_uri");
+    let r = c
+        .post(format!("{base}/register"))
+        .json(&json!({"redirect_uris": ["https://claude.ai/api/mcp/auth_callback"]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
 
     // Login not in the allowlist → access_denied at the callback.
     let (verifier, challenge) = pkce();
