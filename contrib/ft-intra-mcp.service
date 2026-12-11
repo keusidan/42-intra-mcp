@@ -1,0 +1,26 @@
+# systemd user unit. Install:
+#   mkdir -p ~/.config/ft-intra-mcp && chmod 700 ~/.config/ft-intra-mcp
+#   printf '%s' "$UID_VALUE"    | systemd-creds encrypt --user --name=ft_uid    - ~/.config/ft-intra-mcp/ft_uid.cred
+#   printf '%s' "$SECRET_VALUE" | systemd-creds encrypt --user --name=ft_secret - ~/.config/ft-intra-mcp/ft_secret.cred
+#   cp contrib/ft-intra-mcp.service ~/.config/systemd/user/ && edit PUBLIC_URL / ExecStart
+#   systemctl --user daemon-reload && systemctl --user enable --now ft-intra-mcp
+#   loginctl enable-linger "$USER"   # keep running without a login session
+[Unit]
+Description=42 intra MCP server
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/ft-intra-mcp
+Environment=PUBLIC_URL=https://your-host.example
+Environment=BIND=127.0.0.1:8742
+Environment=DATA_DIR=%h/.local/share/ft-intra-mcp
+Environment=FT_ALLOWED_LOGINS=yourlogin
+# Decrypted by systemd into $CREDENTIALS_DIRECTORY (memory only) for this service.
+LoadCredentialEncrypted=ft_uid:%h/.config/ft-intra-mcp/ft_uid.cred
+LoadCredentialEncrypted=ft_secret:%h/.config/ft-intra-mcp/ft_secret.cred
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

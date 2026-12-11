@@ -73,7 +73,7 @@ is shared by all users of the server.
 
 ```sh
 export PUBLIC_URL=https://your-host.example   # no path, no trailing slash
-# 42 credentials: from the keyring (see below), or FT_UID / FT_SECRET
+# 42 credentials: systemd encrypted credentials, the keyring, or FT_UID / FT_SECRET (see below)
 export FT_ALLOWED_LOGINS=yourlogin            # recommended: who may sign in
 ./ft-intra-mcp
 ```
@@ -90,7 +90,7 @@ export FT_ALLOWED_LOGINS=yourlogin            # recommended: who may sign in
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PUBLIC_URL` | required | Public base URL (https; http only for localhost) |
-| `FT_UID`, `FT_SECRET` | keyring | 42 application credentials; when both are set they win over the keyring |
+| `FT_UID`, `FT_SECRET` | see below | 42 application credentials; when both are set they win |
 | `FT_ALLOWED_LOGINS` | everyone | Comma-separated 42 logins allowed to sign in |
 | `FT_SCOPES` | `public projects profile` | Scopes requested from 42 |
 | `BIND` | `127.0.0.1:8742` | Listen address |
@@ -99,9 +99,19 @@ export FT_ALLOWED_LOGINS=yourlogin            # recommended: who may sign in
 | `EXTRA_ALLOWED_HOSTS` | — | Extra `Host` values accepted on `/mcp` |
 | `RUST_LOG` | `info` | Log filter |
 
-### Credentials from the keyring
+### Credentials
 
-When `FT_UID` / `FT_SECRET` are not both set, the server reads them at startup from the desktop
+Looked up in this order:
+
+1. `FT_UID` / `FT_SECRET` environment variables.
+2. systemd credentials: files `ft_uid` / `ft_secret` in `$CREDENTIALS_DIRECTORY`. Recommended for an
+   unattended service: keep them encrypted with `systemd-creds encrypt --user` and load them with
+   `LoadCredentialEncrypted=`; see [`contrib/ft-intra-mcp.service`](contrib/ft-intra-mcp.service).
+   The encrypted files are useless without the host key (`/var/lib/systemd/credential.secret`,
+   root-only, or a TPM2) and are bound to your user.
+3. The desktop keyring, described next.
+
+When neither of the first two is available, the server reads them at startup from the desktop
 keyring (gnome-keyring or another Secret Service provider) over the D-Bus session bus. It looks
 for items labelled `42-uid` (also `42-apis-uid`, `42_uid`, `intra42_uid`) and `42-apis-secret`
 (also `42-secret`, `42_secret`, `intra42_secret`). A locked collection is unlocked through the

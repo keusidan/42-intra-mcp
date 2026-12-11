@@ -3,10 +3,16 @@ use ft_intra_mcp::{build_app, config::Config, keyring, new_state, store::Store};
 use std::time::Duration;
 use tracing_subscriber::EnvFilter;
 
-/// 42 credentials: `FT_UID` / `FT_SECRET` when both are set, otherwise the keyring.
+/// 42 credentials, in order: `FT_UID` / `FT_SECRET`, systemd credentials
+/// (`$CREDENTIALS_DIRECTORY/ft_uid` and `ft_secret`, e.g. from `LoadCredentialEncrypted=`),
+/// then the keyring.
 async fn credentials() -> anyhow::Result<(String, String)> {
     if let Some(c) = Config::credentials_from_env() {
         tracing::info!(source = "env", "42 credentials loaded");
+        return Ok(c);
+    }
+    if let Some(c) = Config::credentials_from_systemd()? {
+        tracing::info!(source = "systemd-credentials", "42 credentials loaded");
         return Ok(c);
     }
     let c = keyring::load(Duration::from_secs(120)).await?;

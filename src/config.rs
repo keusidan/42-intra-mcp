@@ -83,10 +83,36 @@ pub fn normalize_public_url(raw: &str) -> Result<String> {
     Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
+/// Read `ft_uid` and `ft_secret` files from a directory (trimmed, non-empty).
+pub fn credentials_from_dir(dir: &std::path::Path) -> Result<Option<(String, String)>> {
+    let read = |name: &str| -> Result<Option<String>> {
+        let path = dir.join(name);
+        if !path.exists() {
+            return Ok(None);
+        }
+        let v = std::fs::read_to_string(&path).with_context(|| format!("read credential {name}"))?;
+        let v = v.trim().to_string();
+        if v.is_empty() {
+            bail!("credential {name} is empty");
+        }
+        Ok(Some(v))
+    };
+    Ok(match (read("ft_uid")?, read("ft_secret")?) {
+        (Some(u), Some(s)) => Some((u, s)),
+        _ => None,
+    })
+}
+
 impl Config {
     /// `FT_UID` / `FT_SECRET` from the environment, when both are set.
     pub fn credentials_from_env() -> Option<(String, String)> {
         Some((env_opt("FT_UID")?, env_opt("FT_SECRET")?))
+    }
+
+    /// `ft_uid` / `ft_secret` from systemd's `$CREDENTIALS_DIRECTORY`, when both exist.
+    pub fn credentials_from_systemd() -> Result<Option<(String, String)>> {
+        let Some(dir) = env_opt("CREDENTIALS_DIRECTORY") else { return Ok(None) };
+        credentials_from_dir(std::path::Path::new(&dir))
     }
 
     /// Everything except the 42 credentials comes from the environment; the caller
@@ -176,6 +202,20 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credentials_dir() {
+        let dir = std::env::temp_dir().join(format!("ft-intra-mcp-cred-{}", crate::util::random_token()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(credentials_from_dir(&dir).unwrap().is_none());
+        std::fs::write(dir.join("ft_uid"), "u-abc\n").unwrap();
+        assert!(credentials_from_dir(&dir).unwrap().is_none());
+        std::fs::write(dir.join("ft_secret"), "s-def").unwrap();
+        assert_eq!(credentials_from_dir(&dir).unwrap(), Some(("u-abc".into(), "s-def".into())));
+        std::fs::write(dir.join("ft_secret"), "  ").unwrap();
+        assert!(credentials_from_dir(&dir).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn public_url_normalisation() {
