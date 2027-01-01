@@ -6,6 +6,7 @@ pub mod ft;
 pub mod keyring;
 pub mod oauth;
 pub mod store;
+pub mod tls;
 pub mod tools;
 pub mod util;
 

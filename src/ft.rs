@@ -132,7 +132,9 @@ pub struct FtClient {
 
 impl FtClient {
     pub fn new(cfg: Arc<Config>) -> anyhow::Result<Self> {
+        let tls = crate::tls::mlkem_client_config()?;
         let http = reqwest::Client::builder()
+            .tls_backend_preconfigured(tls)
             .user_agent(concat!("ft-intra-mcp/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::none())
